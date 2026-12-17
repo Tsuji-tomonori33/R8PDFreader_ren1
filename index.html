@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Intbook デジタルブック</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -93,18 +93,6 @@
     </div>
 
     <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-      <button id="btnZoomOut" title="縮小" class="p-2 rounded-lg hover:bg-slate-700/80 active:scale-95 transition">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16zM8 11h6" />
-        </svg>
-      </button>
-      <span id="zoomLabel" class="text-xs font-mono w-10 text-center text-slate-300">100%</span>
-      <button id="btnZoomIn" title="拡大" class="p-2 rounded-lg hover:bg-slate-700/80 active:scale-95 transition">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16zM11 8v6M8 11h6" />
-        </svg>
-      </button>
-      <div class="w-px h-5 bg-slate-700 mx-0.5"></div>
       <button id="btnFullscreen" title="全画面表示" class="p-2 rounded-lg hover:bg-slate-700/80 active:scale-95 transition">
         <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
@@ -248,9 +236,6 @@
       btnNext: document.getElementById('btnNext'),
       pageSlider: document.getElementById('pageSlider'),
       pageIndicator: document.getElementById('pageIndicator'),
-      btnZoomOut: document.getElementById('btnZoomOut'),
-      btnZoomIn: document.getElementById('btnZoomIn'),
-      zoomLabel: document.getElementById('zoomLabel'),
       btnFullscreen: document.getElementById('btnFullscreen'),
       toast: document.getElementById('toast'),
     };
@@ -317,7 +302,10 @@
 
       const vw = Math.max(window.innerWidth - horizontalPadding, 200);
       const vh = Math.max(window.innerHeight - verticalPadding, 200);
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      // スマホのピンチズーム時に画質が荒くならないよう、高解像度（最低2倍・最大3.5倍）で描画
+      const baseDpr = window.devicePixelRatio || 1;
+      const dpr = Math.min(Math.max(baseDpr * 1.5, 2.5), 3.5);
 
       let cssW = vw;
       let cssH = vw / aspect;
@@ -326,8 +314,8 @@
         cssW = vh * aspect;
       }
 
-      cssW = Math.floor(cssW * state.zoom);
-      cssH = Math.floor(cssH * state.zoom);
+      cssW = Math.floor(cssW);
+      cssH = Math.floor(cssH);
       return { cssW, cssH, dpr };
     }
 
@@ -547,7 +535,6 @@
       els.topBar.classList.remove('hidden');
       els.bottomBar.classList.remove('hidden');
       els.pageSlider.max = state.totalPages;
-      els.zoomLabel.textContent = `${Math.round(state.zoom * 100)}%`;
       showUI();
       renderCurrentPage(false);
     }
@@ -660,20 +647,6 @@
 
     els.pageSlider.addEventListener('input', (e) => {
       goToPage(parseInt(e.target.value, 10));
-    });
-
-    els.btnZoomIn.addEventListener('click', () => {
-      state.zoom = Math.min(3.0, Math.round((state.zoom + 0.25) * 100) / 100);
-      els.zoomLabel.textContent = `${Math.round(state.zoom * 100)}%`;
-      renderCurrentPage(false);
-      resetUIHideTimer();
-    });
-
-    els.btnZoomOut.addEventListener('click', () => {
-      state.zoom = Math.max(0.5, Math.round((state.zoom - 0.25) * 100) / 100);
-      els.zoomLabel.textContent = `${Math.round(state.zoom * 100)}%`;
-      renderCurrentPage(false);
-      resetUIHideTimer();
     });
 
     els.btnFullscreen.addEventListener('click', () => {
