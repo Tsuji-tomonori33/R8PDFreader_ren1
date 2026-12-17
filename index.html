@@ -1,344 +1,421 @@
 <!DOCTYPE html>
-<html lang="ja" class="dark">
+<html lang="ja">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Intbook デジタルブック</title>
-  <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['"Noto Sans JP"', 'Inter', 'sans-serif'],
-          },
-          boxShadow: {
-            'book-dark': '0 22px 55px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.08)',
-            'book-light': '0 22px 55px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(15, 23, 42, 0.08)',
-          }
-        }
-      }
-    };
-  </script>
-  <!-- Google Fonts -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
-  <!-- PDF.js (CDN) -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <style>
-    ::-webkit-scrollbar { width: 6px; height: 6px; }
-    ::-webkit-scrollbar-track { background: transparent; }
-    ::-webkit-scrollbar-thumb { background: rgba(156, 163, 175, 0.4); border-radius: 9999px; }
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap');
 
-    /* ページめくりアニメーション（軽量・高速） */
-    @keyframes turnNext {
-      0% { opacity: 0.55; transform: translateX(14px); }
-      100% { opacity: 1; transform: translateX(0); }
+    body {
+      font-family: 'Inter', 'Noto Sans JP', sans-serif;
+      overscroll-behavior: none;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
     }
-    @keyframes turnPrev {
-      0% { opacity: 0.55; transform: translateX(-14px); }
-      100% { opacity: 1; transform: translateX(0); }
-    }
-    .animate-next { animation: turnNext 0.18s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
-    .animate-prev { animation: turnPrev 0.18s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
 
-    /* タップゾーンの波紋フラッシュ */
-    @keyframes tapFlash {
-      0% { opacity: 0.32; }
-      100% { opacity: 0; }
-    }
-    .tap-flash { animation: tapFlash 0.3s ease-out forwards; }
-
-    /* レンジスライダー */
-    input[type="range"] { -webkit-appearance: none; appearance: none; background: transparent; cursor: pointer; }
-    input[type="range"]::-webkit-slider-runnable-track { height: 5px; border-radius: 9999px; background: rgba(156, 163, 175, 0.35); }
-    input[type="range"]::-webkit-slider-thumb {
-      -webkit-appearance: none; appearance: none; height: 16px; width: 16px; border-radius: 50%;
-      background: #3b82f6; margin-top: -5.5px; box-shadow: 0 1px 4px rgba(0,0,0,0.4); transition: transform 0.15s ease;
-    }
-    input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.2); }
-
-    .no-tap-highlight { -webkit-tap-highlight-color: transparent; user-select: none; }
-
-    /* 表紙・裏表紙の片側マスク（ clip-path で半分を完全に非表示化） */
-    .mask-cover-right-only {
+    /* 表紙（1ページ目）は左半分を非表示にして右半分のみ表示 */
+    .mask-cover-front {
       clip-path: inset(0 0 0 50%);
     }
-    .mask-backcover-left-only {
+
+    /* 裏表紙（最終ページ）は右半分を非表示にして左半分のみ表示 */
+    .mask-cover-back {
       clip-path: inset(0 50% 0 0);
+    }
+
+    /* ページめくり時の滑らかなフェードトランジション */
+    #canvasWrapper {
+      transition: opacity 0.22s ease-in-out, transform 0.22s ease-out;
+      will-change: opacity, transform;
+    }
+
+    #canvasWrapper.is-fading {
+      opacity: 0.15;
+    }
+
+    /* タップゾーンのホバー／アクティブ演出 */
+    .tap-zone {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 50%;
+      z-index: 20;
+      cursor: pointer;
+    }
+
+    .tap-zone-left { left: 0; }
+    .tap-zone-right { right: 0; }
+
+    .tap-feedback {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 56px;
+      height: 56px;
+      border-radius: 9999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(15, 23, 42, 0.55);
+      color: #fff;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      backdrop-filter: blur(4px);
+    }
+
+    .tap-zone-left:hover .tap-feedback { opacity: 0.7; }
+    .tap-zone-right:hover .tap-feedback { opacity: 0.7; }
+    .tap-zone-left .tap-feedback { left: 16px; }
+    .tap-zone-right .tap-feedback { right: 16px; }
+
+    /* スライダーのカスタマイズ */
+    input[type="range"]#pageSlider {
+      accent-color: #3b82f6;
     }
   </style>
 </head>
-<body class="bg-neutral-100 text-neutral-900 dark:bg-[#141518] dark:text-neutral-100 transition-colors duration-300 overflow-hidden h-screen w-screen flex flex-col select-none">
+<body class="bg-slate-900 text-slate-100 h-screen w-screen overflow-hidden flex flex-col">
 
-  <!-- 上部ツールバー（シンプル閲覧専用・左綴じ固定のため選択ボタン非表示） -->
-  <header id="top-bar" class="fixed top-0 left-0 right-0 z-30 hidden transition-all duration-300 ease-in-out px-4 sm:px-6 py-2.5 bg-white/85 dark:bg-[#1c1e24]/85 backdrop-blur-md border-b border-neutral-200/80 dark:border-neutral-800/80 shadow-sm">
-    <div class="max-w-7xl mx-auto flex items-center justify-between gap-2">
-      <div class="flex items-center gap-2.5 min-w-0">
-        <div class="w-7 h-7 rounded-lg bg-blue-600/15 dark:bg-blue-500/20 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
-        </div>
-        <h1 id="doc-title" class="text-xs sm:text-sm font-semibold text-neutral-800 dark:text-neutral-100 truncate">
-          Intbook デジタルブック
-        </h1>
+  <!-- 上部バー（左綴じ固定のためシンプルな閲覧専用UI） -->
+  <header id="topBar" class="hidden fixed top-0 left-0 right-0 z-40 px-4 py-2.5 bg-slate-900/85 backdrop-blur-md border-b border-slate-700/60 flex items-center justify-between transition-transform duration-300">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div class="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center shrink-0">
+        <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+        </svg>
       </div>
+      <h1 id="docTitle" class="text-sm sm:text-base font-semibold truncate">Intbook デジタルブック</h1>
+      <span id="coverBadge" class="hidden sm:inline-flex text-xs px-2 py-0.5 rounded-full bg-slate-700 text-slate-200 shrink-0"></span>
+    </div>
 
-      <div class="flex items-center gap-1.5">
-        <!-- テーマ切り替え -->
-        <button id="btn-theme" title="背景テーマ切り替え" class="p-2 rounded-lg bg-neutral-200/80 hover:bg-neutral-300/80 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-800 dark:text-neutral-200 transition active:scale-95">
-          <svg id="icon-sun" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path stroke-linecap="round" d="M12 1v2m0 18v2M4.22 4.22l1.42 1.42m12.72 12.72l1.42 1.42M1 12h2m18 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
-          <svg id="icon-moon" class="w-4 h-4 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
-        </button>
-
-        <!-- フルスクリーン -->
-        <button id="btn-fullscreen" title="フルスクリーン切り替え" class="p-2 rounded-lg bg-neutral-200/80 hover:bg-neutral-300/80 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-800 dark:text-neutral-200 transition active:scale-95">
-          <svg id="icon-fs-enter" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/></svg>
-          <svg id="icon-fs-exit" class="w-4 h-4 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 9V4H4m0 0l5 5M15 9h5V4m0 0l-5 5M9 15v5H4m0 0l5-5m11 5l-5-5m5 5v-5h-5"/></svg>
-        </button>
-      </div>
+    <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      <button id="btnZoomOut" title="縮小" class="p-2 rounded-lg hover:bg-slate-700/80 active:scale-95 transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16zM8 11h6" />
+        </svg>
+      </button>
+      <span id="zoomLabel" class="text-xs font-mono w-10 text-center text-slate-300">100%</span>
+      <button id="btnZoomIn" title="拡大" class="p-2 rounded-lg hover:bg-slate-700/80 active:scale-95 transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16zM11 8v6M8 11h6" />
+        </svg>
+      </button>
+      <div class="w-px h-5 bg-slate-700 mx-0.5"></div>
+      <button id="btnFullscreen" title="全画面表示" class="p-2 rounded-lg hover:bg-slate-700/80 active:scale-95 transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
+        </svg>
+      </button>
     </div>
   </header>
 
-  <!-- メインコンテンツ -->
-  <main class="relative flex-1 w-full h-full flex items-center justify-center overflow-hidden">
+  <!-- メインビューアステージ -->
+  <main id="viewerStage" class="relative flex-1 w-full h-full flex items-center justify-center overflow-auto bg-slate-900">
+    <!-- 描画用Canvasコンテナ -->
+    <div id="canvasWrapper" class="relative flex items-center justify-center shadow-2xl rounded-sm overflow-hidden">
+      <canvas id="pageCanvas" class="block bg-white"></canvas>
+      <!-- 表紙・裏表紙のマスク用境界線（本のノド演出） -->
+      <div id="spineLine" class="hidden absolute top-0 bottom-0 left-1/2 w-px -translate-x-1/2 bg-black/15 pointer-events-none"></div>
+    </div>
 
-    <!-- エラー／未配置時のフォールバック画面 -->
-    <div id="error-screen" class="hidden w-full max-w-lg mx-auto px-4 py-8 z-10">
-      <div class="w-full rounded-3xl border border-neutral-300 dark:border-neutral-800 bg-white/90 dark:bg-[#1c1e24]/95 backdrop-blur-sm p-8 text-center shadow-xl">
-        <div class="w-14 h-14 mx-auto mb-4 rounded-2xl bg-amber-500/15 text-amber-500 flex items-center justify-center">
-          <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
-        </div>
-        <h2 class="text-lg sm:text-xl font-bold text-neutral-800 dark:text-white mb-2">
-          Intbook.pdf を読み込めませんでした
-        </h2>
-        <p id="error-detail" class="text-xs sm:text-sm text-neutral-500 dark:text-neutral-400 mb-6 leading-relaxed">
-          GitHubの同じフォルダに <code class="px-1.5 py-0.5 rounded bg-neutral-200 dark:bg-neutral-800 font-mono text-blue-600 dark:text-blue-400">Intbook.pdf</code> をアップロードしてください。
-        </p>
-        <div class="flex flex-col sm:flex-row items-center justify-center gap-3">
-          <button id="btn-retry-load" type="button" class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm shadow-md transition active:scale-95">
-            再読み込み
-          </button>
-          <button id="btn-load-sample" type="button" class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-neutral-200/80 hover:bg-neutral-300/80 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-700 dark:text-neutral-200 font-medium text-sm transition active:scale-95">
-            動作確認用サンプルを表示
-          </button>
-        </div>
+    <!-- 左半分タップゾーン（1ページ前へ） -->
+    <div id="tapLeft" class="tap-zone tap-zone-left" aria-label="前のページへ">
+      <div class="tap-feedback">
+        <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+        </svg>
       </div>
     </div>
 
-    <!-- PDF ビューアステージ -->
-    <div id="viewer-stage" class="hidden relative w-full h-full flex items-center justify-center overflow-auto">
-      <div id="zoom-wrapper" class="min-w-full min-h-full flex items-center justify-center p-3 sm:p-6 md:p-10">
-        <!-- 見開きA4横ページコンテナ -->
-        <div id="book-container" class="relative flex items-center justify-center transition-all duration-150">
-          <!-- キャッシュされた完成済みCanvasがここに一瞬で差し込まれる -->
-          <div id="page-frame" class="relative overflow-hidden rounded-sm transition-shadow duration-150">
-            <canvas id="display-canvas" class="block"></canvas>
-            <!-- 中央の折り目シャドウ（表紙・裏表紙のときは非表示） -->
-            <div id="center-spine" class="pointer-events-none absolute inset-y-0 left-1/2 -translate-x-1/2 w-8 bg-gradient-to-r from-transparent via-black/15 to-transparent"></div>
-          </div>
-        </div>
+    <!-- 右半分タップゾーン（1ページ次へ） -->
+    <div id="tapRight" class="tap-zone tap-zone-right" aria-label="次のページへ">
+      <div class="tap-feedback">
+        <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+        </svg>
       </div>
+    </div>
 
-      <!-- 左右タップオーバーレイ（左綴じ固定：左＝前へ、右＝次へ） -->
-      <div id="tap-zones" class="fixed inset-0 z-20 flex pointer-events-auto no-tap-highlight">
-        <div id="tap-left" class="w-1/2 h-full flex items-center justify-start pl-3 sm:pl-6 cursor-pointer group relative">
-          <div id="flash-left" class="pointer-events-none absolute inset-0 bg-gradient-to-r from-blue-500/15 to-transparent opacity-0"></div>
-          <div class="w-10 h-14 sm:w-12 sm:h-16 rounded-2xl bg-black/30 dark:bg-white/15 backdrop-blur-md text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200 shadow-lg">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
-          </div>
-        </div>
-        <div id="tap-right" class="w-1/2 h-full flex items-center justify-end pr-3 sm:pr-6 cursor-pointer group relative">
-          <div id="flash-right" class="pointer-events-none absolute inset-0 bg-gradient-to-l from-blue-500/15 to-transparent opacity-0"></div>
-          <div class="w-10 h-14 sm:w-12 sm:h-16 rounded-2xl bg-black/30 dark:bg-white/15 backdrop-blur-md text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200 shadow-lg">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
-          </div>
-        </div>
-      </div>
-
-      <!-- 初回ローディング表示 -->
-      <div id="loading-overlay" class="fixed inset-0 z-40 bg-black/45 backdrop-blur-xs flex flex-col items-center justify-center gap-3">
-        <div class="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
-        <p class="text-sm font-medium text-white bg-black/60 px-4 py-1.5 rounded-full">Intbook.pdf を読み込み中...</p>
-      </div>
+    <!-- ローディングオーバーレイ -->
+    <div id="loadingOverlay" class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-900/95 backdrop-blur-sm">
+      <div class="w-11 h-11 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mb-4"></div>
+      <p id="loadingText" class="text-sm text-slate-300 font-medium">PDFを読み込んでいます...</p>
     </div>
   </main>
 
-  <!-- 下部コントロールバー -->
-  <footer id="bottom-bar" class="fixed bottom-0 left-0 right-0 z-30 hidden transition-all duration-300 ease-in-out px-3 sm:px-6 py-2.5 bg-white/85 dark:bg-[#1c1e24]/85 backdrop-blur-md border-t border-neutral-200/80 dark:border-neutral-800/80">
-    <div class="max-w-5xl mx-auto flex flex-col sm:flex-row items-center gap-2 sm:gap-4">
-      <div class="w-full flex items-center gap-2.5 sm:gap-3">
-        <button id="btn-first-page" title="表紙へ" class="p-1.5 rounded-lg hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 transition">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 19l-7-7 7-7m8 14l-7-7 7-7"/></svg>
-        </button>
-        <button id="btn-prev-page" title="前へ" class="p-1.5 rounded-lg hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 transition">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
-        </button>
-
-        <div class="flex-1 flex items-center">
-          <input id="page-slider" type="range" min="1" max="1" value="1" class="w-full" />
-        </div>
-
-        <button id="btn-next-page" title="次へ" class="p-1.5 rounded-lg hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 transition">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
-        </button>
-        <button id="btn-last-page" title="裏表紙へ" class="p-1.5 rounded-lg hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 transition">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
-        </button>
-
-        <div class="text-xs sm:text-sm font-semibold tabular-nums text-neutral-700 dark:text-neutral-200 min-w-[92px] text-center bg-neutral-200/70 dark:bg-neutral-800 px-2.5 py-1 rounded-md">
-          <span id="page-indicator">1 / 1</span>
-        </div>
+  <!-- PDF未配置時のフォールバック／案内画面 -->
+  <section id="errorScreen" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-900">
+    <div class="max-w-md w-full bg-slate-800 border border-slate-700 rounded-2xl p-6 sm:p-8 shadow-2xl text-center">
+      <div class="w-14 h-14 mx-auto mb-4 rounded-2xl bg-blue-500/15 text-blue-400 flex items-center justify-center">
+        <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+        </svg>
       </div>
-
-      <!-- ズーム操作 -->
-      <div class="flex items-center justify-center gap-1.5 shrink-0 border-t sm:border-t-0 pt-1.5 sm:pt-0 border-neutral-200 dark:border-neutral-800 w-full sm:w-auto">
-        <button id="btn-zoom-out" title="縮小 (-)" class="p-1.5 rounded-lg hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-700 dark:text-neutral-300 transition">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM13 10H7"/></svg>
+      <h2 class="text-lg font-bold text-white mb-2">Intbook デジタルブック</h2>
+      <p id="errorMessage" class="text-sm text-slate-300 leading-relaxed mb-6">
+        同じフォルダに <code class="px-1.5 py-0.5 rounded bg-slate-900 text-blue-300 text-xs">Intbook_1.pdf</code> / <code class="px-1.5 py-0.5 rounded bg-slate-900 text-blue-300 text-xs">Intbook_2.pdf</code> を配置すると自動で開きます。
+      </p>
+      <div class="flex flex-col gap-3">
+        <button id="btnLoadSample" class="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-[0.99] text-white font-semibold text-sm transition shadow-lg shadow-blue-900/40">
+          動作確認用サンプルを表示（表紙・見開き・裏表紙）
         </button>
-        <button id="btn-zoom-reset" title="画面にフィット (100%)" class="px-2 py-1 rounded-md text-xs font-medium tabular-nums hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-700 dark:text-neutral-200 min-w-[52px] text-center transition">
-          <span id="zoom-level-text">100%</span>
-        </button>
-        <button id="btn-zoom-in" title="拡大 (+)" class="p-1.5 rounded-lg hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-700 dark:text-neutral-300 transition">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v6m3-3H7"/></svg>
+        <button id="btnRetryLoad" class="w-full py-2.5 px-4 rounded-xl bg-slate-700 hover:bg-slate-600 active:scale-[0.99] text-slate-200 font-medium text-sm transition">
+          もう一度読み込みを試す
         </button>
       </div>
+    </div>
+  </section>
+
+  <!-- 下部ナビゲーションバー -->
+  <footer id="bottomBar" class="hidden fixed bottom-0 left-0 right-0 z-40 px-4 py-3 bg-slate-900/85 backdrop-blur-md border-t border-slate-700/60 transition-transform duration-300">
+    <div class="max-w-3xl mx-auto flex items-center gap-3 sm:gap-4">
+      <button id="btnPrev" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-xs sm:text-sm font-medium transition shrink-0">
+        ← 前へ
+      </button>
+      <div class="flex-1 flex items-center gap-3">
+        <input id="pageSlider" type="range" min="1" max="1" value="1" class="w-full h-1.5 rounded-lg cursor-pointer" />
+      </div>
+      <span id="pageIndicator" class="text-xs sm:text-sm font-mono text-slate-200 min-w-[64px] text-center shrink-0">1 / 1</span>
+      <button id="btnNext" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-xs sm:text-sm font-medium transition shrink-0">
+        次へ →
+      </button>
     </div>
   </footer>
 
   <!-- トースト通知 -->
-  <div id="toast-message" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-opacity duration-300 px-4 py-2 rounded-full bg-neutral-900/90 dark:bg-white/95 text-white dark:text-neutral-900 text-xs sm:text-sm font-medium shadow-xl"></div>
+  <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-slate-800/95 border border-slate-600 text-xs sm:text-sm text-white shadow-xl opacity-0 pointer-events-none transition-opacity duration-200"></div>
 
   <script>
     // =========================================================================
-    // 【固定設定】GitHubの同じフォルダに置いた Intbook.pdf を自動読み込み（左綴じ固定）
+    // 【固定設定】GitHubの同じフォルダに置いた分割PDFを1冊として自動読み込み（左綴じ固定）
+    // 25MB以下に分割した Intbook_1.pdf, Intbook_2.pdf ... を並べて指定します。
+    // 5つや8つなどファイル数が増えても、ここに追加するだけでそのまま動作します。
     // =========================================================================
     const BOOK_CONFIG = {
-      pdfUrl: './Intbook.pdf',
+      pdfUrls: [
+        './Intbook_1.pdf',
+        './Intbook_2.pdf',
+      ],
       title: 'Intbook デジタルブック',
       preloadRange: 2, // 前後2ページを裏側で先読みキャッシュ（ラグ防止）
     };
 
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
+    // 状態管理
     const state = {
       pdfDoc: null,
+      pageMap: [], // 要素: { doc, localPage }
       isSampleMode: false,
       totalPages: 0,
       currentPage: 1,
       zoom: 1.0,
       uiVisible: true,
       uiHideTimer: null,
-      // ページ先読みキャッシュ（key: `${pageNum}_${w}x${h}_${dpr}`, value: HTMLCanvasElement）
       renderCache: new Map(),
       renderingPromises: new Map(),
-      lastRenderKeySize: '',
+      touchStartX: 0,
+      touchStartY: 0,
+      toastTimer: null,
     };
 
+    // DOM参照
     const els = {
-      topBar: document.getElementById('top-bar'),
-      bottomBar: document.getElementById('bottom-bar'),
-      docTitle: document.getElementById('doc-title'),
-      errorScreen: document.getElementById('error-screen'),
-      errorDetail: document.getElementById('error-detail'),
-      viewerStage: document.getElementById('viewer-stage'),
-      bookContainer: document.getElementById('book-container'),
-      pageFrame: document.getElementById('page-frame'),
-      displayCanvas: document.getElementById('display-canvas'),
-      centerSpine: document.getElementById('center-spine'),
-      tapZones: document.getElementById('tap-zones'),
-      tapLeft: document.getElementById('tap-left'),
-      tapRight: document.getElementById('tap-right'),
-      flashLeft: document.getElementById('flash-left'),
-      flashRight: document.getElementById('flash-right'),
-      loadingOverlay: document.getElementById('loading-overlay'),
-      toast: document.getElementById('toast-message'),
-      btnRetryLoad: document.getElementById('btn-retry-load'),
-      btnLoadSample: document.getElementById('btn-load-sample'),
-      btnTheme: document.getElementById('btn-theme'),
-      iconSun: document.getElementById('icon-sun'),
-      iconMoon: document.getElementById('icon-moon'),
-      btnFullscreen: document.getElementById('btn-fullscreen'),
-      iconFsEnter: document.getElementById('icon-fs-enter'),
-      iconFsExit: document.getElementById('icon-fs-exit'),
-      btnFirstPage: document.getElementById('btn-first-page'),
-      btnPrevPage: document.getElementById('btn-prev-page'),
-      btnNextPage: document.getElementById('btn-next-page'),
-      btnLastPage: document.getElementById('btn-last-page'),
-      pageSlider: document.getElementById('page-slider'),
-      pageIndicator: document.getElementById('page-indicator'),
-      btnZoomOut: document.getElementById('btn-zoom-out'),
-      btnZoomReset: document.getElementById('btn-zoom-reset'),
-      btnZoomIn: document.getElementById('btn-zoom-in'),
-      zoomLevelText: document.getElementById('zoom-level-text'),
+      topBar: document.getElementById('topBar'),
+      bottomBar: document.getElementById('bottomBar'),
+      docTitle: document.getElementById('docTitle'),
+      coverBadge: document.getElementById('coverBadge'),
+      viewerStage: document.getElementById('viewerStage'),
+      canvasWrapper: document.getElementById('canvasWrapper'),
+      pageCanvas: document.getElementById('pageCanvas'),
+      spineLine: document.getElementById('spineLine'),
+      tapLeft: document.getElementById('tapLeft'),
+      tapRight: document.getElementById('tapRight'),
+      loadingOverlay: document.getElementById('loadingOverlay'),
+      loadingText: document.getElementById('loadingText'),
+      errorScreen: document.getElementById('errorScreen'),
+      errorMessage: document.getElementById('errorMessage'),
+      btnLoadSample: document.getElementById('btnLoadSample'),
+      btnRetryLoad: document.getElementById('btnRetryLoad'),
+      btnPrev: document.getElementById('btnPrev'),
+      btnNext: document.getElementById('btnNext'),
+      pageSlider: document.getElementById('pageSlider'),
+      pageIndicator: document.getElementById('pageIndicator'),
+      btnZoomOut: document.getElementById('btnZoomOut'),
+      btnZoomIn: document.getElementById('btnZoomIn'),
+      zoomLabel: document.getElementById('zoomLabel'),
+      btnFullscreen: document.getElementById('btnFullscreen'),
+      toast: document.getElementById('toast'),
     };
 
-    let toastTimer = null;
+    // -------------------------------------------------------------------------
+    // UIヘルパー関数
+    // -------------------------------------------------------------------------
     function showToast(message) {
       els.toast.textContent = message;
       els.toast.classList.remove('opacity-0');
-      els.toast.classList.add('opacity-100');
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => {
-        els.toast.classList.remove('opacity-100');
+      clearTimeout(state.toastTimer);
+      state.toastTimer = setTimeout(() => {
         els.toast.classList.add('opacity-0');
-      }, 2200);
+      }, 2000);
     }
 
     function showUI() {
-      if (!state.pdfDoc) return;
       state.uiVisible = true;
-      els.topBar.classList.remove('-translate-y-full', 'opacity-0', 'pointer-events-none');
-      els.bottomBar.classList.remove('translate-y-full', 'opacity-0', 'pointer-events-none');
+      els.topBar.classList.remove('-translate-y-full');
+      els.bottomBar.classList.remove('translate-y-full');
       resetUIHideTimer();
     }
 
     function hideUI() {
-      if (!state.pdfDoc) return;
       state.uiVisible = false;
-      els.topBar.classList.add('-translate-y-full', 'opacity-0', 'pointer-events-none');
-      els.bottomBar.classList.add('translate-y-full', 'opacity-0', 'pointer-events-none');
+      els.topBar.classList.add('-translate-y-full');
+      els.bottomBar.classList.add('translate-y-full');
     }
 
     function resetUIHideTimer() {
       clearTimeout(state.uiHideTimer);
-      state.uiHideTimer = setTimeout(hideUI, 3500);
+      state.uiHideTimer = setTimeout(() => {
+        if (state.totalPages > 0) hideUI();
+      }, 3500);
     }
 
-    /**
-     * 画面サイズ・ズームに応じたターゲット表示寸法を計算
-     */
-    function getTargetDimensions(aspect = 297 / 210) {
-      const stageRect = els.viewerStage.getBoundingClientRect();
-      const padX = window.innerWidth < 640 ? 20 : 72;
-      const padY = window.innerWidth < 640 ? 28 : 72;
-      const availW = Math.max(240, stageRect.width - padX);
-      const availH = Math.max(180, stageRect.height - padY);
+    function updatePageIndicator() {
+      els.pageIndicator.textContent = `${state.currentPage} / ${state.totalPages}`;
+      els.pageSlider.value = state.currentPage;
+      els.btnPrev.disabled = state.currentPage <= 1;
+      els.btnNext.disabled = state.currentPage >= state.totalPages;
 
-      let cssW = availW;
-      let cssH = cssW / aspect;
-      if (cssH > availH) {
-        cssH = availH;
-        cssW = cssH * aspect;
+      if (state.currentPage === 1) {
+        els.coverBadge.textContent = '表紙（右半分のみ）';
+        els.coverBadge.classList.remove('hidden');
+      } else if (state.currentPage === state.totalPages && state.totalPages > 1) {
+        els.coverBadge.textContent = '裏表紙（左半分のみ）';
+        els.coverBadge.classList.remove('hidden');
+      } else {
+        els.coverBadge.textContent = '見開き';
+        els.coverBadge.classList.remove('hidden');
       }
+    }
+
+    // -------------------------------------------------------------------------
+    // 描画サイズ計算＆ラグゼロ先読みキャッシュ
+    // -------------------------------------------------------------------------
+    function getTargetDimensions(aspect) {
+      const vw = Math.max(window.innerWidth - 16, 200);
+      const vh = Math.max(window.innerHeight - 16, 200);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      let cssW = vw;
+      let cssH = vw / aspect;
+      if (cssH > vh) {
+        cssH = vh;
+        cssW = vh * aspect;
+      }
+
       cssW = Math.floor(cssW * state.zoom);
       cssH = Math.floor(cssH * state.zoom);
-      const dpr = Math.min(window.devicePixelRatio || 1, 2.0);
       return { cssW, cssH, dpr };
     }
 
     /**
-     * 1ページをオフスクリーンCanvasへ描画してキャッシュする（ラグゼロ設計の核）
+     * 動作確認用サンプル（A4横見開き・表紙→見開き2枚→裏表紙）を描画
+     */
+    function drawSampleSpread(pageNum, canvas, cssW, cssH, dpr) {
+      const ctx = canvas.getContext('2d', { alpha: false });
+      ctx.save();
+      ctx.scale(dpr, dpr);
+
+      // 背景
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, cssW, cssH);
+
+      const halfW = cssW / 2;
+
+      if (pageNum === 1) {
+        // 表紙（右半分のみ表示される前提でデザイン）
+        const grad = ctx.createLinearGradient(halfW, 0, cssW, cssH);
+        grad.addColorStop(0, '#1e3a8a');
+        grad.addColorStop(1, '#3b82f6');
+        ctx.fillStyle = grad;
+        ctx.fillRect(halfW, 0, halfW, cssH);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.font = `bold ${Math.max(18, cssW * 0.04)}px sans-serif`;
+        ctx.fillText('INTBOOK', halfW + halfW / 2, cssH * 0.42);
+        ctx.font = `${Math.max(12, cssW * 0.02)}px sans-serif`;
+        ctx.fillStyle = '#dbeafe';
+        ctx.fillText('表紙（1ページ目 / 右半分のみ表示）', halfW + halfW / 2, cssH * 0.52);
+        ctx.fillText('右半分をタップして次へ →', halfW + halfW / 2, cssH * 0.85);
+      } else if (pageNum === state.totalPages) {
+        // 裏表紙（左半分のみ表示される前提でデザイン）
+        const grad = ctx.createLinearGradient(0, 0, halfW, cssH);
+        grad.addColorStop(0, '#0f172a');
+        grad.addColorStop(1, '#334155');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, halfW, cssH);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.font = `bold ${Math.max(16, cssW * 0.032)}px sans-serif`;
+        ctx.fillText('BACK COVER', halfW / 2, cssH * 0.44);
+        ctx.font = `${Math.max(12, cssW * 0.02)}px sans-serif`;
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillText('裏表紙（最終ページ / 左半分のみ表示）', halfW / 2, cssH * 0.54);
+        ctx.fillText('← 左半分をタップして戻る', halfW / 2, cssH * 0.85);
+      } else {
+        // 見開きページ（左右両面）
+        ctx.fillStyle = pageNum % 2 === 0 ? '#f8fafc' : '#f1f5f9';
+        ctx.fillRect(0, 0, halfW, cssH);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(halfW, 0, halfW, cssH);
+
+        // 左ページ装飾
+        ctx.fillStyle = '#334155';
+        ctx.textAlign = 'center';
+        ctx.font = `bold ${Math.max(15, cssW * 0.028)}px sans-serif`;
+        ctx.fillText(`見開き ${pageNum}（左ページ）`, halfW / 2, cssH * 0.45);
+        ctx.font = `${Math.max(11, cssW * 0.018)}px sans-serif`;
+        ctx.fillStyle = '#64748b';
+        ctx.fillText('← タップで前へ', halfW / 2, cssH * 0.55);
+
+        // 右ページ装飾
+        ctx.fillStyle = '#1e293b';
+        ctx.font = `bold ${Math.max(15, cssW * 0.028)}px sans-serif`;
+        ctx.fillText(`見開き ${pageNum}（右ページ）`, halfW + halfW / 2, cssH * 0.45);
+        ctx.font = `${Math.max(11, cssW * 0.018)}px sans-serif`;
+        ctx.fillStyle = '#64748b';
+        ctx.fillText('タップで次へ →', halfW + halfW / 2, cssH * 0.55);
+
+        // ページ枠線
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(16, 16, halfW - 32, cssH - 32);
+        ctx.strokeRect(halfW + 16, 16, halfW - 32, cssH - 32);
+      }
+
+      ctx.restore();
+    }
+
+    /**
+     * 1ページをオフスクリーンCanvasへ描画してキャッシュする
      */
     async function renderPageToCache(pageNum) {
-      if (!state.pdfDoc || pageNum < 1 || pageNum > state.totalPages) return null;
+      if (!state.pdfDoc && !state.isSampleMode) return null;
+      if (pageNum < 1 || pageNum > state.totalPages) return null;
 
       let aspect = 297 / 210; // A4横デフォルト比率
+      let pdfPageObj = null;
       if (!state.isSampleMode) {
-        const page = await state.pdfDoc.getPage(pageNum);
-        const vp = page.getViewport({ scale: 1.0 });
+        const entry = state.pageMap[pageNum - 1];
+        if (!entry) return null;
+        pdfPageObj = await entry.doc.getPage(entry.localPage);
+        const vp = pdfPageObj.getViewport({ scale: 1.0 });
         aspect = vp.width / vp.height;
       }
 
@@ -361,14 +438,13 @@
         if (state.isSampleMode) {
           drawSampleSpread(pageNum, offCanvas, cssW, cssH, dpr);
         } else {
-          const page = await state.pdfDoc.getPage(pageNum);
-          const baseVp = page.getViewport({ scale: 1.0 });
+          const baseVp = pdfPageObj.getViewport({ scale: 1.0 });
           const scale = (cssW / baseVp.width) * dpr;
-          const viewport = page.getViewport({ scale });
+          const viewport = pdfPageObj.getViewport({ scale });
           const ctx = offCanvas.getContext('2d', { alpha: false });
           ctx.fillStyle = '#ffffff';
           ctx.fillRect(0, 0, offCanvas.width, offCanvas.height);
-          await page.render({ canvasContext: ctx, viewport }).promise;
+          await pdfPageObj.render({ canvasContext: ctx, viewport }).promise;
         }
 
         // メモリ節約のため最大12ページ分まで保持
@@ -386,121 +462,74 @@
     }
 
     /**
-     * 現在ページの前後ページをバックグラウンドで静かに先読み（プリフェッチ）
+     * 現在ページの前後をバックグラウンドで先読み
      */
     function prefetchSurroundingPages(centerPage) {
-      const targets = [];
-      for (let d = 1; d <= BOOK_CONFIG.preloadRange; d++) {
-        if (centerPage + d <= state.totalPages) targets.push(centerPage + d);
-        if (centerPage - d >= 1) targets.push(centerPage - d);
+      for (let offset = 1; offset <= BOOK_CONFIG.preloadRange; offset++) {
+        if (centerPage + offset <= state.totalPages) {
+          renderPageToCache(centerPage + offset).catch(() => {});
+        }
+        if (centerPage - offset >= 1) {
+          renderPageToCache(centerPage - offset).catch(() => {});
+        }
       }
-      // 描画優先度を下げてUIスレッドをブロックしないように実行
-      targets.forEach((p, idx) => {
-        setTimeout(() => {
-          if (state.pdfDoc) renderPageToCache(p).catch(() => {});
-        }, idx * 80);
-      });
     }
 
     /**
-     * 画面へ表示（キャッシュヒット時は同期的に一瞬で転送＝ラグゼロ）
+     * 現在ページを画面のCanvasへ滑らかなフェード付きで反映
      */
-    async function showPage(pageNum, turnDir = null) {
-      if (!state.pdfDoc) return;
-      state.currentPage = Math.max(1, Math.min(state.totalPages, pageNum));
-      updatePageIndicator();
+    async function renderCurrentPage(useFade = false) {
+      const targetPage = state.currentPage;
 
-      const result = await renderPageToCache(state.currentPage);
-      if (!result) return;
+      if (useFade) {
+        els.canvasWrapper.classList.add('is-fading');
+      }
+
+      const [result] = await Promise.all([
+        renderPageToCache(targetPage),
+        useFade ? new Promise((r) => setTimeout(r, 110)) : Promise.resolve(),
+      ]);
+
+      if (!result || targetPage !== state.currentPage) {
+        els.canvasWrapper.classList.remove('is-fading');
+        return;
+      }
 
       const { canvas: srcCanvas, cssW, cssH } = result;
-      const disp = els.displayCanvas;
-      disp.width = srcCanvas.width;
-      disp.height = srcCanvas.height;
-      disp.style.width = `${cssW}px`;
-      disp.style.height = `${cssH}px`;
+      els.pageCanvas.width = srcCanvas.width;
+      els.pageCanvas.height = srcCanvas.height;
+      els.pageCanvas.style.width = `${cssW}px`;
+      els.pageCanvas.style.height = `${cssH}px`;
 
-      const ctx = disp.getContext('2d', { alpha: false });
+      const ctx = els.pageCanvas.getContext('2d');
+      ctx.clearRect(0, 0, srcCanvas.width, srcCanvas.height);
       ctx.drawImage(srcCanvas, 0, 0);
 
-      // 表紙（1ページ目）：左半分を非表示、裏表紙（最終ページ）：右半分を非表示
-      els.pageFrame.classList.remove('mask-cover-right-only', 'mask-backcover-left-only', 'shadow-book-light', 'dark:shadow-book-dark');
-      if (state.currentPage === 1 && state.totalPages > 1) {
-        els.pageFrame.classList.add('mask-cover-right-only');
-        els.centerSpine.classList.add('hidden');
-      } else if (state.currentPage === state.totalPages && state.totalPages > 1) {
-        els.pageFrame.classList.add('mask-backcover-left-only');
-        els.centerSpine.classList.add('hidden');
+      // 表紙（左半分非表示）・裏表紙（右半分非表示）のマスク適用
+      els.pageCanvas.classList.remove('mask-cover-front', 'mask-cover-back');
+      if (targetPage === 1) {
+        els.pageCanvas.classList.add('mask-cover-front');
+        els.spineLine.classList.add('hidden');
+      } else if (targetPage === state.totalPages && state.totalPages > 1) {
+        els.pageCanvas.classList.add('mask-cover-back');
+        els.spineLine.classList.add('hidden');
       } else {
-        els.pageFrame.classList.add('shadow-book-light', 'dark:shadow-book-dark');
-        els.centerSpine.classList.remove('hidden');
+        els.spineLine.classList.remove('hidden');
       }
 
-      // めくりアニメーション
-      if (turnDir === 'next' || turnDir === 'prev') {
-        const cls = turnDir === 'next' ? 'animate-next' : 'animate-prev';
-        els.bookContainer.classList.remove('animate-next', 'animate-prev');
-        void els.bookContainer.offsetWidth;
-        els.bookContainer.classList.add(cls);
-      }
-
-      // 次のめくりに備えて前後ページを先読み
-      prefetchSurroundingPages(state.currentPage);
+      updatePageIndicator();
+      requestAnimationFrame(() => {
+        els.canvasWrapper.classList.remove('is-fading');
+      });
+      prefetchSurroundingPages(targetPage);
     }
 
-    function updatePageIndicator() {
-      els.pageSlider.value = state.currentPage;
-      let suffix = '';
-      if (state.totalPages > 1) {
-        if (state.currentPage === 1) suffix = ' (表紙)';
-        else if (state.currentPage === state.totalPages) suffix = ' (裏表紙)';
-      }
-      els.pageIndicator.textContent = `${state.currentPage} / ${state.totalPages}${suffix}`;
-    }
-
-    /**
-     * 固定PDF（./Intbook.pdf）を読み込み
-     */
-    async function loadFixedPDF(url) {
-      els.errorScreen.classList.add('hidden');
-      els.viewerStage.classList.remove('hidden');
-      els.loadingOverlay.classList.remove('hidden');
-
-      try {
-        if (window.location.protocol === 'blob:' && !/^https?:\/\//i.test(url)) {
-          throw new Error('プレビュー環境上では相対パス（' + url + '）のファイルは存在しません。');
-        }
-        const resolvedUrl = new URL(url, window.location.href).href;
-        const response = await fetch(resolvedUrl);
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`);
-        }
-        const arrayBuffer = await response.arrayBuffer();
-        const pdf = await pdfjsLib.getDocument({
-          data: arrayBuffer,
-          cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
-          cMapPacked: true,
-        }).promise;
-
-        state.isSampleMode = false;
-        state.pdfDoc = pdf;
-        state.totalPages = pdf.numPages;
-        state.currentPage = 1;
-        state.zoom = 1.0;
-        state.renderCache.clear();
-        state.renderingPromises.clear();
-
-        els.docTitle.textContent = BOOK_CONFIG.title;
-        setupViewerAfterLoad();
-      } catch (err) {
-        console.warn('Intbook.pdf読み込みフォールバック:', err.message);
-        els.viewerStage.classList.add('hidden');
-        els.topBar.classList.add('hidden');
-        els.bottomBar.classList.add('hidden');
-        els.errorScreen.classList.remove('hidden');
-      } finally {
-        els.loadingOverlay.classList.add('hidden');
-      }
+    function goToPage(pageNum) {
+      const clamped = Math.max(1, Math.min(state.totalPages, pageNum));
+      if (clamped === state.currentPage) return;
+      state.currentPage = clamped;
+      renderCurrentPage(true);
+      resetUIHideTimer();
     }
 
     function setupViewerAfterLoad() {
@@ -508,257 +537,194 @@
       els.viewerStage.classList.remove('hidden');
       els.topBar.classList.remove('hidden');
       els.bottomBar.classList.remove('hidden');
-
-      els.pageSlider.min = 1;
       els.pageSlider.max = state.totalPages;
-      els.pageSlider.value = state.currentPage;
-
-      updateZoomUI();
+      els.zoomLabel.textContent = `${Math.round(state.zoom * 100)}%`;
       showUI();
-      showPage(state.currentPage);
+      renderCurrentPage(false);
     }
 
-    /**
-     * 動作確認用サンプル（A4横・見開き全4ページ：表紙 / 見開き1 / 見開き2 / 裏表紙）
-     */
+    // -------------------------------------------------------------------------
+    // 分割PDF読み込み & サンプル読み込み
+    // -------------------------------------------------------------------------
+    async function loadFixedPDFs(urls) {
+      els.errorScreen.classList.add('hidden');
+      els.viewerStage.classList.remove('hidden');
+      els.loadingOverlay.classList.remove('hidden');
+      els.loadingText.textContent = 'PDFを読み込んでいます...';
+
+      try {
+        if (!Array.isArray(urls) || urls.length === 0) {
+          throw new Error('BOOK_CONFIG.pdfUrls が空です。');
+        }
+        if (window.location.protocol === 'blob:' && !/^https?:\/\//i.test(urls[0])) {
+          throw new Error('プレビュー環境上では相対パス（' + urls[0] + '）のファイルは存在しません。');
+        }
+
+        const loadSinglePart = async (url) => {
+          const resolvedUrl = new URL(url, window.location.href).href;
+          const response = await fetch(resolvedUrl);
+          if (!response.ok) {
+            throw new Error(`${url} の読み込みに失敗 (HTTP ${response.status})`);
+          }
+          const arrayBuffer = await response.arrayBuffer();
+          return pdfjsLib.getDocument({
+            data: arrayBuffer,
+            cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
+            cMapPacked: true,
+          }).promise;
+        };
+
+        // 1つ目のPDFを読み込んで即座に表示
+        const firstPdf = await loadSinglePart(urls[0]);
+
+        state.isSampleMode = false;
+        state.pdfDoc = firstPdf;
+        state.pageMap = [];
+        for (let i = 1; i <= firstPdf.numPages; i++) {
+          state.pageMap.push({ doc: firstPdf, localPage: i });
+        }
+        state.totalPages = state.pageMap.length;
+        state.currentPage = 1;
+        state.zoom = 1.0;
+        state.renderCache.clear();
+        state.renderingPromises.clear();
+
+        els.docTitle.textContent = BOOK_CONFIG.title;
+        setupViewerAfterLoad();
+        els.loadingOverlay.classList.add('hidden');
+
+        // 2つ目以降の分割PDFを裏側で順次読み込み・結合
+        for (let idx = 1; idx < urls.length; idx++) {
+          try {
+            const nextPdf = await loadSinglePart(urls[idx]);
+            for (let i = 1; i <= nextPdf.numPages; i++) {
+              state.pageMap.push({ doc: nextPdf, localPage: i });
+            }
+            state.totalPages = state.pageMap.length;
+            els.pageSlider.max = state.totalPages;
+            updatePageIndicator();
+            prefetchSurroundingPages(state.currentPage);
+          } catch (partErr) {
+            console.warn(`分割PDF読み込みスキップ (${urls[idx]}):`, partErr.message);
+          }
+        }
+      } catch (err) {
+        console.warn('分割PDF読み込みフォールバック:', err.message);
+        els.viewerStage.classList.add('hidden');
+        els.topBar.classList.add('hidden');
+        els.bottomBar.classList.add('hidden');
+        els.errorScreen.classList.remove('hidden');
+        els.loadingOverlay.classList.add('hidden');
+      }
+    }
+
     function loadSample() {
       state.isSampleMode = true;
-      state.pdfDoc = { isSample: true };
-      state.totalPages = 4;
+      state.pdfDoc = null;
+      state.pageMap = [];
+      state.totalPages = 4; // 表紙(1) + 見開き(2, 3) + 裏表紙(4)
       state.currentPage = 1;
       state.zoom = 1.0;
       state.renderCache.clear();
       state.renderingPromises.clear();
-
-      els.docTitle.textContent = 'Intbook.pdf（動作確認サンプル・A4横見開き）';
+      els.docTitle.textContent = `${BOOK_CONFIG.title}（サンプル）`;
+      els.loadingOverlay.classList.add('hidden');
       setupViewerAfterLoad();
-      showToast('A4横見開きサンプル（表紙左マスク・裏表紙右マスク）を開きました');
+      showToast('サンプルを表示しました（左タップで戻る／右タップで進む）');
     }
 
-    function drawSampleSpread(pageNum, canvas, cssW, cssH, dpr) {
-      const ctx = canvas.getContext('2d');
-      ctx.save();
-      ctx.scale(dpr, dpr);
-
-      const half = cssW / 2;
-      // ベース背景
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, cssW, cssH);
-
-      if (pageNum === 1) {
-        // 表紙：左半分は非表示になる領域、右半分が表紙
-        ctx.fillStyle = '#e2e8f0';
-        ctx.fillRect(0, 0, half, cssH);
-        const grad = ctx.createLinearGradient(half, 0, cssW, cssH);
-        grad.addColorStop(0, '#1e3a8a');
-        grad.addColorStop(1, '#0f172a');
-        ctx.fillStyle = grad;
-        ctx.fillRect(half, 0, half, cssH);
-
-        ctx.fillStyle = '#93c5fd';
-        ctx.font = `bold ${Math.max(11, Math.floor(cssW * 0.018))}px Inter, sans-serif`;
-        ctx.fillText('A4 LANDSCAPE SPREAD  |  COVER', half + cssW * 0.05, cssH * 0.2);
-
-        ctx.fillStyle = '#ffffff';
-        ctx.font = `bold ${Math.max(20, Math.floor(cssW * 0.042))}px "Noto Sans JP", sans-serif`;
-        ctx.fillText('Intbook 表紙', half + cssW * 0.05, cssH * 0.36);
-
-        ctx.fillStyle = '#cbd5e1';
-        ctx.font = `${Math.max(12, Math.floor(cssW * 0.019))}px "Noto Sans JP", sans-serif`;
-        ctx.fillText('左半分は自動で非表示になります。', half + cssW * 0.05, cssH * 0.48);
-        ctx.fillText('右半分をタップすると見開きへ進みます ▶', half + cssW * 0.05, cssH * 0.56);
-      } else if (pageNum === state.totalPages) {
-        // 裏表紙：右半分は非表示になる領域、左半分が裏表紙
-        const grad = ctx.createLinearGradient(0, 0, half, cssH);
-        grad.addColorStop(0, '#0f172a');
-        grad.addColorStop(1, '#1e293b');
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, half, cssH);
-        ctx.fillStyle = '#e2e8f0';
-        ctx.fillRect(half, 0, half, cssH);
-
-        ctx.fillStyle = '#94a3b8';
-        ctx.font = `bold ${Math.max(11, Math.floor(cssW * 0.018))}px Inter, sans-serif`;
-        ctx.fillText('BACK COVER  |  LEFT HALF ONLY', cssW * 0.05, cssH * 0.2);
-
-        ctx.fillStyle = '#ffffff';
-        ctx.font = `bold ${Math.max(20, Math.floor(cssW * 0.042))}px "Noto Sans JP", sans-serif`;
-        ctx.fillText('Intbook 裏表紙', cssW * 0.05, cssH * 0.36);
-
-        ctx.fillStyle = '#cbd5e1';
-        ctx.font = `${Math.max(12, Math.floor(cssW * 0.019))}px "Noto Sans JP", sans-serif`;
-        ctx.fillText('右半分は自動で非表示になります。', cssW * 0.05, cssH * 0.48);
-        ctx.fillText('◀ 左半分をタップすると前に戻ります', cssW * 0.05, cssH * 0.56);
-      } else {
-        // 中間見開き（左右2ページ分が1枚のA4横PDF）
-        ctx.fillStyle = '#f8fafc';
-        ctx.fillRect(0, 0, half, cssH);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(half, 0, half, cssH);
-
-        ctx.strokeStyle = '#cbd5e1';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(half, 0);
-        ctx.lineTo(half, cssH);
-        ctx.stroke();
-
-        ctx.fillStyle = '#1e3a8a';
-        ctx.font = `bold ${Math.max(14, Math.floor(cssW * 0.025))}px "Noto Sans JP", sans-serif`;
-        ctx.fillText(`見開き ${pageNum} / 左ページ`, cssW * 0.06, cssH * 0.2);
-        ctx.fillText(`見開き ${pageNum} / 右ページ`, half + cssW * 0.06, cssH * 0.2);
-
-        ctx.fillStyle = '#475569';
-        ctx.font = `${Math.max(12, Math.floor(cssW * 0.018))}px "Noto Sans JP", sans-serif`;
-        ctx.fillText('前後2ページを先読みキャッシュしているため、', cssW * 0.06, cssH * 0.32);
-        ctx.fillText('ラグなく高速にめくることができます。', cssW * 0.06, cssH * 0.39);
-        ctx.fillText('左タップで前へ / 右タップで次へ（左綴じ固定）', half + cssW * 0.06, cssH * 0.32);
-      }
-
-      ctx.restore();
-    }
-
-    // ページ送り（左綴じ固定）
-    function goPrev() {
-      if (!state.pdfDoc) return;
-      if (state.currentPage > 1) {
-        showPage(state.currentPage - 1, 'prev');
-      } else {
-        showToast('表紙です');
-      }
-    }
-
-    function goNext() {
-      if (!state.pdfDoc) return;
-      if (state.currentPage < state.totalPages) {
-        showPage(state.currentPage + 1, 'next');
-      } else {
-        showToast('裏表紙です');
-      }
-    }
-
-    function triggerFlash(el) {
-      el.classList.remove('tap-flash');
-      void el.offsetWidth;
-      el.classList.add('tap-flash');
-    }
-
-    function setZoom(newZoom) {
-      state.zoom = Math.max(0.5, Math.min(3.0, Math.round(newZoom * 100) / 100));
-      updateZoomUI();
-      showPage(state.currentPage);
-    }
-
-    function updateZoomUI() {
-      els.zoomLevelText.textContent = `${Math.round(state.zoom * 100)}%`;
-      if (state.zoom > 1.05) {
-        els.tapZones.classList.add('pointer-events-none');
-        els.tapZones.classList.remove('pointer-events-auto');
-      } else {
-        els.tapZones.classList.remove('pointer-events-none');
-        els.tapZones.classList.add('pointer-events-auto');
-      }
-    }
-
+    // -------------------------------------------------------------------------
     // イベントリスナー
-    els.btnRetryLoad.addEventListener('click', () => loadFixedPDF(BOOK_CONFIG.pdfUrl));
-    els.btnLoadSample.addEventListener('click', loadSample);
+    // -------------------------------------------------------------------------
+    els.tapLeft.addEventListener('click', () => {
+      if (state.currentPage > 1) goToPage(state.currentPage - 1);
+      else showUI();
+    });
 
-    els.tapLeft.addEventListener('click', (e) => {
-      e.stopPropagation();
-      triggerFlash(els.flashLeft);
-      goPrev();
+    els.tapRight.addEventListener('click', () => {
+      if (state.currentPage < state.totalPages) goToPage(state.currentPage + 1);
+      else showUI();
+    });
+
+    els.btnPrev.addEventListener('click', () => goToPage(state.currentPage - 1));
+    els.btnNext.addEventListener('click', () => goToPage(state.currentPage + 1));
+
+    els.pageSlider.addEventListener('input', (e) => {
+      goToPage(parseInt(e.target.value, 10));
+    });
+
+    els.btnZoomIn.addEventListener('click', () => {
+      state.zoom = Math.min(3.0, Math.round((state.zoom + 0.25) * 100) / 100);
+      els.zoomLabel.textContent = `${Math.round(state.zoom * 100)}%`;
+      renderCurrentPage(false);
       resetUIHideTimer();
     });
 
-    els.tapRight.addEventListener('click', (e) => {
-      e.stopPropagation();
-      triggerFlash(els.flashRight);
-      goNext();
+    els.btnZoomOut.addEventListener('click', () => {
+      state.zoom = Math.max(0.5, Math.round((state.zoom - 0.25) * 100) / 100);
+      els.zoomLabel.textContent = `${Math.round(state.zoom * 100)}%`;
+      renderCurrentPage(false);
       resetUIHideTimer();
-    });
-
-    window.addEventListener('mousemove', () => { if (state.pdfDoc) showUI(); });
-
-    // スワイプ操作
-    let touchStartX = 0, touchStartY = 0;
-    els.viewerStage.addEventListener('touchstart', (e) => {
-      if (e.touches.length === 1) {
-        touchStartX = e.touches[0].clientX;
-        touchStartY = e.touches[0].clientY;
-      }
-      showUI();
-    }, { passive: true });
-
-    els.viewerStage.addEventListener('touchend', (e) => {
-      if (state.zoom > 1.05 || e.changedTouches.length !== 1) return;
-      const dx = e.changedTouches[0].clientX - touchStartX;
-      const dy = e.changedTouches[0].clientY - touchStartY;
-      if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.3) {
-        dx < 0 ? goNext() : goPrev();
-      }
-    }, { passive: true });
-
-    // キーボード操作（左綴じ固定）
-    window.addEventListener('keydown', (e) => {
-      if (!state.pdfDoc) return;
-      if (e.key === 'ArrowRight') { e.preventDefault(); goNext(); }
-      else if (e.key === 'ArrowLeft') { e.preventDefault(); goPrev(); }
-      else if (e.key === ' ') { e.preventDefault(); e.shiftKey ? goPrev() : goNext(); }
-      else if (e.key === '+' || e.key === '=') setZoom(state.zoom + 0.25);
-      else if (e.key === '-') setZoom(state.zoom - 0.25);
-      else if (e.key === '0') setZoom(1.0);
-    });
-
-    // テーマ・フルスクリーン・下部バー
-    els.btnTheme.addEventListener('click', () => {
-      const isDark = document.documentElement.classList.toggle('dark');
-      els.iconSun.classList.toggle('hidden', !isDark);
-      els.iconMoon.classList.toggle('hidden', isDark);
     });
 
     els.btnFullscreen.addEventListener('click', () => {
       if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen().catch(() => showToast('フルスクリーン表示が制限されています'));
+        document.documentElement.requestFullscreen?.().catch(() => {});
       } else {
-        document.exitFullscreen();
+        document.exitFullscreen?.().catch(() => {});
+      }
+      resetUIHideTimer();
+    });
+
+    els.btnRetryLoad.addEventListener('click', () => loadFixedPDFs(BOOK_CONFIG.pdfUrls));
+    els.btnLoadSample.addEventListener('click', loadSample);
+
+    // キーボード操作（左綴じ固定）
+    window.addEventListener('keydown', (e) => {
+      if (state.totalPages === 0) return;
+      if (e.key === 'ArrowLeft') goToPage(state.currentPage - 1);
+      else if (e.key === 'ArrowRight' || e.key === ' ') {
+        e.preventDefault();
+        goToPage(state.currentPage + 1);
       }
     });
 
-    document.addEventListener('fullscreenchange', () => {
-      const isFs = Boolean(document.fullscreenElement);
-      els.iconFsEnter.classList.toggle('hidden', isFs);
-      els.iconFsExit.classList.toggle('hidden', !isFs);
-      setTimeout(() => { if (state.pdfDoc) showPage(state.currentPage); }, 100);
-    });
-
-    els.btnFirstPage.addEventListener('click', () => showPage(1, 'prev'));
-    els.btnLastPage.addEventListener('click', () => showPage(state.totalPages, 'next'));
-    els.btnPrevPage.addEventListener('click', goPrev);
-    els.btnNextPage.addEventListener('click', goNext);
-
-    els.pageSlider.addEventListener('input', (e) => {
-      const target = parseInt(e.target.value, 10);
-      if (target !== state.currentPage) {
-        showPage(target, target > state.currentPage ? 'next' : 'prev');
+    // スマホ・タブレットのスワイプ操作
+    els.viewerStage.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1) {
+        state.touchStartX = e.touches[0].clientX;
+        state.touchStartY = e.touches[0].clientY;
       }
+    }, { passive: true });
+
+    els.viewerStage.addEventListener('touchend', (e) => {
+      if (e.changedTouches.length === 1) {
+        const dx = e.changedTouches[0].clientX - state.touchStartX;
+        const dy = e.changedTouches[0].clientY - state.touchStartY;
+        if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) {
+          if (dx < 0) goToPage(state.currentPage + 1); // 左スワイプで次へ
+          else goToPage(state.currentPage - 1);        // 右スワイプで前へ
+        }
+      }
+    }, { passive: true });
+
+    // マウス移動でUIを再表示
+    window.addEventListener('mousemove', () => {
+      if (state.totalPages > 0 && !state.uiVisible) showUI();
     });
 
-    els.btnZoomIn.addEventListener('click', () => setZoom(state.zoom + 0.25));
-    els.btnZoomOut.addEventListener('click', () => setZoom(state.zoom - 0.25));
-    els.btnZoomReset.addEventListener('click', () => setZoom(1.0));
-
+    // リサイズ時の再描画
     let resizeTimer = null;
     window.addEventListener('resize', () => {
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {
-        if (state.pdfDoc) showPage(state.currentPage);
+        if (state.totalPages > 0) renderCurrentPage(false);
       }, 150);
     });
 
-    // 起動時に Intbook.pdf を自動読み込み
+    // 起動時に分割PDFを自動読み込み
     window.addEventListener('DOMContentLoaded', () => {
-      loadFixedPDF(BOOK_CONFIG.pdfUrl);
+      loadFixedPDFs(BOOK_CONFIG.pdfUrls);
     });
   </script>
 </body>
