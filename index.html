@@ -309,8 +309,14 @@
     // 描画サイズ計算＆ラグゼロ先読みキャッシュ
     // -------------------------------------------------------------------------
     function getTargetDimensions(aspect) {
-      const vw = Math.max(window.innerWidth - 16, 200);
-      const vh = Math.max(window.innerHeight - 16, 200);
+      // 上下バー（ヘッダー・フッター）に隠れないよう余白を確保
+      const topBarH = els.topBar.classList.contains('hidden') ? 0 : els.topBar.offsetHeight;
+      const bottomBarH = els.bottomBar.classList.contains('hidden') ? 0 : els.bottomBar.offsetHeight;
+      const verticalPadding = Math.max(topBarH + bottomBarH + 32, 136);
+      const horizontalPadding = 32;
+
+      const vw = Math.max(window.innerWidth - horizontalPadding, 200);
+      const vh = Math.max(window.innerHeight - verticalPadding, 200);
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
       let cssW = vw;
